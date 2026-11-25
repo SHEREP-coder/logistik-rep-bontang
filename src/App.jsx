@@ -13,6 +13,7 @@ import {
   poHeaderToRow
 } from './supabase';
 import ApdKaryawan from './ApdKaryawan';
+import { LoadMore, potong } from './LoadMore';
 
 /* ============================== HELPER ============================== */
 const ROWS = 20;
@@ -179,20 +180,6 @@ const stripMeta = (row) => {
 };
 
 /* ============================== KOMPONEN KECIL ============================== */
-function Pager({ page, setPage, total, dark }) {
-  const totalPage = Math.ceil(total / ROWS) || 1;
-  const p = Math.min(page, totalPage);
-  return (
-    <div className={`p-4 border-t flex justify-between items-center text-xs ${dark ? 'border-slate-700 text-slate-300' : 'border-slate-200 text-slate-700'}`}>
-      <span className="font-semibold">Halaman <span className="text-yellow-500 font-bold">{p}</span> dari {totalPage} (Total: {total} Data)</span>
-      <div className="flex gap-2">
-        <button onClick={() => setPage(Math.max(p - 1, 1))} disabled={p === 1} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-40 shadow">◀ Sebelumnya</button>
-        <button onClick={() => setPage(Math.min(p + 1, totalPage))} disabled={p >= totalPage} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-40 shadow">Berikutnya ▶</button>
-      </div>
-    </div>
-  );
-}
-
 function Modal({ title, icon, onClose, dark, children, wide, xwide }) {
   return (
     <div className="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-50 p-4 no-print">
@@ -254,6 +241,8 @@ export default function App() {
   const [activeTab, setActiveTab] = useState('Dashboard');
   const [pencarian, setPencarian] = useState('');
   const [page, setPage] = useState(1);
+  // kembali ke potongan pertama dan gulir tabel ke atas (dipakai saat pencarian, filter, urutan, atau menu berganti)
+  const resetPage = () => { setPage(1); document.querySelectorAll('.tbl-wrap').forEach((w) => { w.scrollTop = 0; }); };
   const [colFilters, setColFilters] = useState({}); // filter kolom: { tabel: { kolom: [nilai terpilih] } }
   const [openFilter, setOpenFilter] = useState(null);
   const [cfSearch, setCfSearch] = useState('');
@@ -350,7 +339,7 @@ export default function App() {
   }, [toast]);
 
   const [sideOpen, setSideOpen] = useState(false); // menu samping pada layar kecil (HP)
-  const goTab = (name) => { setActiveTab(name); setPencarian(''); setPage(1); setSideOpen(false); };
+  const goTab = (name) => { setActiveTab(name); setPencarian(''); resetPage(); setSideOpen(false); };
 
   /* ---------- AUTH (Supabase) ---------- */
   const loadProfile = async (u) => {
@@ -655,20 +644,20 @@ export default function App() {
     const { tbl, col, vals } = openFilter;
     if (cfDraft.size === 0) return;
     setColFilters((prev) => { const t = { ...(prev[tbl] || {}) }; if (cfDraft.size >= vals.length) delete t[col]; else t[col] = [...cfDraft]; return { ...prev, [tbl]: t }; });
-    setPage(1); setOpenFilter(null);
+    resetPage(); setOpenFilter(null);
   };
   const cfSaveText = () => {
     const { tbl, col } = openFilter;
     setColText((prev) => { const t = { ...(prev[tbl] || {}) }; if (String(cfTextVal).trim() === '') delete t[col]; else t[col] = { op: cfTextOp, val: cfTextVal }; return { ...prev, [tbl]: t }; });
-    setPage(1); setOpenFilter(null);
+    resetPage(); setOpenFilter(null);
   };
-  const cfSort = (dir) => { const { tbl, col } = openFilter; setColSort((prev) => ({ ...prev, [tbl]: dir ? { col, dir } : undefined })); setPage(1); setOpenFilter(null); };
+  const cfSort = (dir) => { const { tbl, col } = openFilter; setColSort((prev) => ({ ...prev, [tbl]: dir ? { col, dir } : undefined })); resetPage(); setOpenFilter(null); };
   const cfClearCol = (tbl, col) => {
     setColFilters((prev) => { const t = { ...(prev[tbl] || {}) }; delete t[col]; return { ...prev, [tbl]: t }; });
     setColText((prev) => { const t = { ...(prev[tbl] || {}) }; delete t[col]; return { ...prev, [tbl]: t }; });
-    setPage(1); setOpenFilter(null);
+    resetPage(); setOpenFilter(null);
   };
-  const cfClearAll = (tbl) => { setColFilters((prev) => ({ ...prev, [tbl]: {} })); setColText((prev) => ({ ...prev, [tbl]: {} })); setColSort((prev) => ({ ...prev, [tbl]: undefined })); setPage(1); };
+  const cfClearAll = (tbl) => { setColFilters((prev) => ({ ...prev, [tbl]: {} })); setColText((prev) => ({ ...prev, [tbl]: {} })); setColSort((prev) => ({ ...prev, [tbl]: undefined })); resetPage(); };
   const TH = (tbl, col, label, cls = 'p-3') => {
     const active = !!colFilters[tbl]?.[col] || !!colText[tbl]?.[col];
     const so = colSort[tbl]?.col === col ? colSort[tbl].dir : null;
@@ -686,7 +675,7 @@ export default function App() {
     const so = colSort[tbl];
     if (!act.length && !so) return null;
     return (
-      <div className="px-4 py-2 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 text-xs flex flex-wrap items-center gap-2">
+      <div className="px-3 py-1 rounded-xl border border-amber-300 bg-amber-50 text-amber-800 text-xs flex flex-wrap items-center gap-2">
         <Filter size={12} />
         {act.length > 0 && <span className="font-semibold">Filter kolom aktif:</span>}
         {act.map((k) => <span key={k} className="px-2 py-0.5 rounded-full bg-amber-200 font-semibold">{CF[tbl][k][0]}</span>)}
@@ -701,11 +690,8 @@ export default function App() {
   const masukRows = cfApply('masuk', filteredMasuk);
   const keluarRows = cfApply('keluar', filteredKeluar);
 
-  const paged = (arr) => {
-    const tp = Math.ceil(arr.length / ROWS) || 1;
-    const p = Math.min(page, tp);
-    return arr.slice((p - 1) * ROWS, p * ROWS);
-  };
+  // tanpa halaman: baris dimuat bertahap oleh <LoadMore />; page = jumlah potongan yang dimuat
+  const paged = (arr) => potong(arr, page);
 
   useEffect(() => {
     if (profile && !poHeader.diketahuiOleh) { /* dibiarkan kosong untuk tanda tangan */ }
@@ -1650,11 +1636,11 @@ export default function App() {
             {migMsg && <span className="font-semibold">{migMsg}</span>}
           </div>
         )}
-        <div className={`px-4 py-2.5 rounded-xl border shadow-sm flex flex-wrap items-center gap-3 text-xs ${card}`}>
+        <div className={`px-3 py-1.5 rounded-xl border shadow-sm flex flex-wrap items-center gap-3 text-xs ${card}`}>
           <Calendar size={14} className="text-emerald-500" />
           <span>Rentang data transaksi: <b>{partial ? `${loadFromYear} s/d sekarang` : 'semua tahun'}</b> ({dataMasuk.length} masuk, {dataKeluar.length} keluar)</span>
           {periodeReady === true && (
-            <select value={loadFromYear} onChange={(e) => { setLoadFromYear(e.target.value); setPage(1); }} className={selectClass}>
+            <select value={loadFromYear} onChange={(e) => { setLoadFromYear(e.target.value); resetPage(); }} className={selectClass}>
               {Array.from({ length: thisYear - 2023 }, (_, i) => thisYear - i).map((y) => <option key={y} value={String(y)}>Mulai tahun {y}</option>)}
               <option value="all">Semua data</option>
             </select>
@@ -1868,13 +1854,13 @@ export default function App() {
   const searchClass = 'w-full pl-9 pr-4 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-blue-500 font-medium';
 
   const PeriodFilter = () => (
-    <div className={`p-4 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
+    <div className={`px-3 py-2 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
       <div className="text-xs font-semibold flex items-center gap-2"><Calendar size={16} className="text-yellow-500" /> Filter Periode:</div>
-      <select value={selectedMonth} onChange={(e) => { setSelectedMonth(e.target.value); setPage(1); }} className={selectClass}>
+      <select value={selectedMonth} onChange={(e) => { setSelectedMonth(e.target.value); resetPage(); }} className={selectClass}>
         <option value="">Semua Bulan</option>
         {['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].map((n, i) => <option key={i} value={i + 1}>{n}</option>)}
       </select>
-      <select value={selectedYear} onChange={(e) => { setSelectedYear(e.target.value); setPage(1); }} className={selectClass}>
+      <select value={selectedYear} onChange={(e) => { setSelectedYear(e.target.value); resetPage(); }} className={selectClass}>
         <option value="">Semua Tahun</option>
         {Array.from({ length: 6 }, (_, i) => 2024 + i).map((y) => <option key={y} value={y}>{y}</option>)}
       </select>
@@ -1882,13 +1868,96 @@ export default function App() {
   );
 
   const SearchBox = ({ placeholder }) => (
-    <div className={`p-4 rounded-xl shadow-sm border flex gap-3 items-center ${card}`}>
+    <div className={`px-3 py-2 rounded-xl shadow-sm border flex gap-3 items-center ${card}`}>
       <div className="relative flex-1">
         <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
-        <input type="text" placeholder={placeholder} className={searchClass} value={pencarian} onChange={(e) => { setPencarian(e.target.value); setPage(1); }} />
+        <input type="text" placeholder={placeholder} className={searchClass} value={pencarian} onChange={(e) => { setPencarian(e.target.value); resetPage(); }} />
       </div>
     </div>
   );
+
+  // Tabel utama: (1) tingginya = sisa layar di bawah posisinya sehingga header (sticky) selalu terlihat;
+  // (2) bar di atas tabel (cari, filter, dst.) tersembunyi saat tabel di-scroll ke bawah dan muncul lagi saat scroll ke atas.
+  useEffect(() => {
+    let raf = 0; let lock = 0; let last = 0; let lastH = 0; let lastEl = null;
+    const getMain = () => document.querySelector('.app-main');
+    const firstWrap = (main) => (main ? main.querySelector('.tbl-wrap') : null);
+    // bar = saudara-saudara sebelum tabel, dan sebelum tiap induk tabel, sampai area gulir utama
+    const barsOf = (main, wrap) => {
+      const out = [];
+      let node = wrap;
+      while (node && node !== main) {
+        let sib = node.previousElementSibling;
+        while (sib) {
+          const tag = sib.tagName;
+          if (tag !== 'STYLE' && tag !== 'DATALIST' && tag !== 'SCRIPT' && !sib.querySelector('.tbl-wrap') && getComputedStyle(sib).position !== 'fixed') out.push(sib);
+          sib = sib.previousElementSibling;
+        }
+        node = node.parentElement;
+      }
+      return out;
+    };
+    const fitNow = () => {
+      const main = getMain();
+      if (!main) return;
+      const mr = main.getBoundingClientRect();
+      main.querySelectorAll('.tbl-wrap').forEach((el) => {
+        const top = el.getBoundingClientRect().top - mr.top + main.scrollTop;
+        el.style.maxHeight = `${Math.max(280, Math.floor(main.clientHeight - top - 24))}px`;
+      });
+    };
+    const mark = () => {
+      const main = getMain(); const w = firstWrap(main);
+      if (!w) return;
+      barsOf(main, w).forEach((b) => { if (!b.hasAttribute('data-bar')) b.setAttribute('data-bar', ''); });
+    };
+    const fit = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(() => { mark(); fitNow(); }); };
+    const animate = () => {
+      const t0 = performance.now();
+      const step = () => { fitNow(); if (performance.now() - t0 < 450) requestAnimationFrame(step); };
+      requestAnimationFrame(step);
+    };
+    const isHidden = (main, wrap) => barsOf(main, wrap).some((b) => b.hasAttribute('data-bar-hide'));
+    const setHidden = (main, wrap, hide) => {
+      barsOf(main, wrap).forEach((b) => { b.setAttribute('data-bar', ''); if (hide) b.setAttribute('data-bar-hide', ''); else b.removeAttribute('data-bar-hide'); });
+      lock = performance.now() + 450; // abaikan scroll akibat perubahan tinggi tabel
+      animate();
+    };
+    const onScroll = (e) => {
+      const el = e.target;
+      if (!el || !el.classList || !el.classList.contains('tbl-wrap')) return;
+      const main = getMain();
+      if (!main || el !== firstWrap(main)) return;
+      if (el !== lastEl) { lastEl = el; last = el.scrollTop; lastH = el.clientHeight; return; }
+      if (performance.now() < lock || el.clientHeight !== lastH) { lastH = el.clientHeight; last = el.scrollTop; return; }
+      const d = el.scrollTop - last; last = el.scrollTop;
+      const hid = isHidden(main, el);
+      if (!hid && el.scrollTop > 40 && d > 6) {
+        // sembunyikan hanya bila setelah ruang bertambah tabel masih perlu di-scroll (tabel pendek tidak berkedip)
+        const gain = barsOf(main, el).reduce((a, b) => a + b.offsetHeight + 16, 0);
+        if (el.scrollHeight - el.clientHeight > gain + 60) setHidden(main, el, true);
+      } else if (hid && (d < -6 || el.scrollTop <= 0)) {
+        setHidden(main, el, false);
+      }
+    };
+    const onWheel = (e) => {
+      if (e.deltaY >= 0) return;
+      const main = getMain(); const w = firstWrap(main);
+      if (w && e.target && e.target.closest && e.target.closest('.tbl-wrap') === w && w.scrollTop <= 0 && isHidden(main, w)) setHidden(main, w, false);
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    document.addEventListener('scroll', onScroll, true);
+    document.addEventListener('wheel', onWheel, { passive: true });
+    const mo = new MutationObserver(fit);
+    mo.observe(document.body, { childList: true, subtree: true });
+    return () => {
+      cancelAnimationFrame(raf); mo.disconnect();
+      window.removeEventListener('resize', fit);
+      document.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('wheel', onWheel);
+    };
+  }, []);
 
   /* ============================== RENDER AWAL (AUTH) ============================== */
   if (authLoading) {
@@ -1930,6 +1999,14 @@ export default function App() {
         .app-main::-webkit-scrollbar-thumb, .overflow-x-auto::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 8px; border: 3px solid transparent; background-clip: content-box; }
         .app-main::-webkit-scrollbar-track, .overflow-x-auto::-webkit-scrollbar-track { background: rgba(148,163,184,0.2); }
         .po-sel { background: rgba(59,130,246,0.22); }
+        /* Header tabel tetap terlihat saat tabel di-scroll ke bawah (tinggi tabel disesuaikan sisa layar oleh skrip) */
+        .tbl-wrap { max-height: calc(100vh - 230px); }
+        /* Bar di atas tabel (cari, filter, dst.) menyembunyikan diri saat tabel di-scroll ke bawah dan muncul lagi saat scroll ke atas */
+        [data-bar] { max-height: 700px; transition: max-height .25s ease, opacity .2s ease, margin .25s ease, padding .25s ease; }
+        [data-bar][data-bar-hide] { max-height: 0 !important; opacity: 0; margin-top: 0 !important; margin-bottom: 0 !important; padding-top: 0 !important; padding-bottom: 0 !important; border-width: 0 !important; overflow: hidden !important; pointer-events: none; }
+        .tbl-wrap .tbl-foot { position: sticky; bottom: 0; z-index: 15; }
+        .tbl-wrap thead tr, .tbl-sticky thead tr { background: inherit; }
+        .tbl-wrap thead th, .tbl-sticky thead th { position: sticky; top: 0; z-index: 20; background: inherit; box-shadow: inset 0 -1px 0 rgba(148,163,184,0.55); }
         /* Laptop/PC (mouse): tampilan tidak menciut saat di-zoom; muncul bar geser kiri-kanan. HP (layar sentuh) tidak berubah. */
         @media screen and (hover: hover) and (pointer: fine) {
           .app-root { overflow-x: auto; overflow-y: hidden; }
@@ -1942,6 +2019,8 @@ export default function App() {
           .app-root { scrollbar-width: auto; scrollbar-color: #94a3b8 rgba(148,163,184,0.2); }
         }
         @media print {
+          .tbl-wrap, .tbl-sticky { max-height: none !important; overflow: visible !important; }
+          .tbl-wrap thead th, .tbl-sticky thead th { position: static !important; box-shadow: none !important; }
           html { font-size: 16px !important; }
           html, body, #root, .app-root, .app-main, .app-content { overflow: visible !important; height: auto !important; display: block !important; background: #fff !important; }
           body * { visibility: hidden !important; }
@@ -2044,7 +2123,7 @@ export default function App() {
           </div>
         </header>
 
-        <main className="app-main flex-1 p-3 sm:p-6 overflow-auto">
+        <main className="app-main flex-1 p-3 sm:p-4 overflow-auto">
 
           {emptyHint && activeTab !== 'Pengaturan' && activeTab !== 'Pengguna' && (
             <div className="no-print mb-4 p-4 rounded-xl border border-yellow-300 bg-yellow-50 text-yellow-900 text-xs font-medium">
@@ -2219,10 +2298,10 @@ export default function App() {
 
           {/* ===================== MASTER BARANG ===================== */}
           {activeTab === 'Master Barang' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {SearchBox({ placeholder: "Cari nama barang, kode barcode, part number, atau lokasi..." })}
               {cfBar('master')}
-              <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+              <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                 <table className="w-full min-w-[1050px] text-left text-sm">
                   <thead className={`border-b font-semibold leading-tight ${thead}`}>
                     <tr>{TH('master','kode',<>KODE /<br />BARCODE</>,'p-3')}{TH('master','nama','NAMA BARANG','p-3')}{TH('master','nomor',<>MATERIAL<br />NUMBER</>,'p-3')}{TH('master','part','PART UNIT','p-3')}{TH('master','merk','MERK','p-3')}{TH('master','base','KETERANGAN','p-3')}{TH('master','satuan','SATUAN','p-3 text-center')}{TH('master','lokasi','LOKASI','p-3')}{TH('master','min','MIN','p-3 text-center')}{TH('master','stok','STOK','p-3 text-center')}{TH('master','status',<>STATUS<br />PO</>,'p-3 text-center')}<th className="p-3 text-center">AKSI</th></tr>
@@ -2255,19 +2334,19 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
-                <Pager page={page} setPage={setPage} total={masterRows.length} dark={darkMode} />
+                <LoadMore page={page} setPage={setPage} total={masterRows.length} dark={darkMode} />
               </div>
             </div>
           )}
 
           {/* ===================== STOK MASUK ===================== */}
           {activeTab === 'Stok Masuk' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {dataRangeBar('Hanya transaksi dalam rentang ini yang tampil. Pilih "Semua data" untuk riwayat lama.')}
               {PeriodFilter()}
               {SearchBox({ placeholder: "Cari kode, deskripsi, unit, No. PO, atau surat jalan..." })}
               {cfBar('masuk')}
-              <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+              <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                 <table className="w-full min-w-[1350px] text-left text-sm">
                   <thead className={`border-b font-semibold leading-tight ${thead}`}>
                     <tr>
@@ -2308,19 +2387,19 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
-                <Pager page={page} setPage={setPage} total={masukRows.length} dark={darkMode} />
+                <LoadMore page={page} setPage={setPage} total={masukRows.length} dark={darkMode} />
               </div>
             </div>
           )}
 
           {/* ===================== STOK KELUAR ===================== */}
           {activeTab === 'Stok Keluar' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {dataRangeBar('Hanya transaksi dalam rentang ini yang tampil. Pilih "Semua data" untuk riwayat lama.')}
               {PeriodFilter()}
               {SearchBox({ placeholder: "Cari kode, nama barang, merk, unit, atau mekanik..." })}
               {cfBar('keluar')}
-              <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+              <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                 <table className="w-full min-w-[1300px] text-left text-sm">
                   <thead className={`border-b font-semibold leading-tight ${thead}`}>
                     <tr>
@@ -2357,14 +2436,14 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
-                <Pager page={page} setPage={setPage} total={keluarRows.length} dark={darkMode} />
+                <LoadMore page={page} setPage={setPage} total={keluarRows.length} dark={darkMode} />
               </div>
             </div>
           )}
 
           {/* ===================== FORM & CETAK PO (putih) ===================== */}
           {activeTab === 'Form & Cetak PO' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               <div className="no-print p-4 rounded-xl border shadow-sm bg-yellow-50 border-yellow-300 flex flex-wrap gap-2 items-center justify-between">
                 <div>
                   <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2"><ShoppingCart size={18} className="text-yellow-600" /> Form Purchase Order {editingPoId && <span className="text-[10px] bg-blue-600 text-white px-2 py-0.5 rounded-full">Mengedit arsip</span>}</h3>
@@ -2480,10 +2559,10 @@ export default function App() {
             cfBase.arsip = list;
             const listF = cfApply('arsip', list);
             return (
-              <div className="space-y-4">
+              <div className="space-y-2.5">
                 {SearchBox({ placeholder: "Cari no. PO, equipment, kode alat, atau nama barang..." })}
                 {cfBar('arsip')}
-                <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+                <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                   <table className="w-full min-w-[1000px] text-left text-sm">
                     <thead className={`border-b font-semibold ${thead}`}>
                       <tr>{TH('arsip','nopo','NO. PO','p-3.5')}{TH('arsip','tanggal','TANGGAL','p-3.5')}{TH('arsip','equipment','EQUIPMENT','p-3.5')}{TH('arsip','kodealat','KODE ALAT','p-3.5')}{TH('arsip','jml','JML ITEM','p-3.5 text-center')}{TH('arsip','dibuat','DIBUAT OLEH','p-3.5')}<th className="p-3.5 text-center">STATUS<br />TERIMA</th><th className="p-3.5 text-center">AKSI</th></tr>
@@ -2496,7 +2575,7 @@ export default function App() {
                           <td className="p-3.5 text-center font-bold">{(po.items || []).filter(isPoItemRow).length}</td><td className="p-3.5">{po.dibuatOleh}</td>
                           <td className="p-3.5 text-center align-middle">{(() => { const rc = poRecv(po); const cls = rc.status === 'Lengkap' ? 'bg-emerald-100 text-emerald-800' : rc.status === 'Sebagian' ? 'bg-amber-100 text-amber-800' : rc.status === 'Ditutup' ? 'bg-blue-100 text-blue-800' : 'bg-slate-200 text-slate-700'; return <span className={`px-2.5 py-1 rounded-full font-bold text-[10px] whitespace-nowrap ${cls}`}>{rc.status}{rc.n > 0 && rc.status !== 'Belum' ? ` ${rc.done}/${rc.n}` : ''}</span>; })()}</td>
                           <td className="p-3.5 text-center whitespace-nowrap">
-                            {canEdit && poRecv(po).status !== 'Lengkap' && <button onClick={() => openTerima(po)} className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-semibold mr-1 inline-flex items-center gap-1"><ArrowDownToLine size={12} /> Terima Barang</button>}
+                            {canEdit && poRecv(po).status !== 'Lengkap' && poRecv(po).status !== 'Ditutup' && <button onClick={() => openTerima(po)} className="px-2.5 py-1 bg-emerald-600 text-white rounded-lg font-semibold mr-1 inline-flex items-center gap-1"><ArrowDownToLine size={12} /> Terima Barang</button>}
                             <button onClick={() => openPoFromArchive(po)} className="px-2.5 py-1 bg-blue-600 text-white rounded-lg font-semibold mr-1 inline-flex items-center gap-1"><Printer size={12} /> Buka / Cetak</button>
                             {isAdmin && <button onClick={() => deletePo(po)} className="p-1.5 text-rose-500 hover:bg-rose-50 rounded"><Trash2 size={14} /></button>}
                           </td>
@@ -2504,7 +2583,7 @@ export default function App() {
                       ))}
                     </tbody>
                   </table>
-                  <Pager page={page} setPage={setPage} total={listF.length} dark={darkMode} />
+                  <LoadMore page={page} setPage={setPage} total={listF.length} dark={darkMode} />
                 </div>
               </div>
             );
@@ -2512,14 +2591,14 @@ export default function App() {
 
           {/* ===================== STOK OPNAME ===================== */}
           {activeTab === 'Stok Opname' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               <div className={`p-4 rounded-xl border shadow-sm flex justify-between items-center ${card}`}>
                 <div><h3 className="font-bold text-sm">Stock Opname</h3><p className="text-xs text-slate-400">Isi hitungan fisik. Hanya barang yang selisih yang disesuaikan ({opnameChanges.length} barang berubah).</p></div>
                 {canEdit && <button onClick={saveOpname} disabled={saving || opnameChanges.length === 0} className="bg-emerald-600 disabled:opacity-50 text-white px-4 py-2 rounded-lg text-xs font-semibold shadow flex items-center gap-1.5"><Save size={14} /> Simpan Opname</button>}
               </div>
               {SearchBox({ placeholder: "Cari kode, nama barang, material number, atau lokasi..." })}
               {cfBar('opname')}
-              <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+              <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                 <table className="w-full min-w-[960px] text-left text-sm">
                   <thead className={`border-b font-semibold ${thead}`}>
                     <tr>{TH('opname','kode','KODE','p-3.5 text-center')}{TH('opname','nama','NAMA BARANG','p-3.5 text-center')}{TH('opname','nomor',<>MATERIAL<br />NUMBER</>,'p-3.5 text-center')}{TH('opname','part','PART UNIT','p-3.5 text-center')}{TH('opname','lokasi','LOKASI','p-3.5 text-center')}{TH('opname','sistem','SISTEM','p-3.5 text-center')}<th className="p-3.5 text-center">FISIK</th>{TH('opname','selisih','SELISIH','p-3.5 text-center')}</tr>
@@ -2544,14 +2623,14 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
-                <Pager page={page} setPage={setPage} total={opnameRows.length} dark={darkMode} />
+                <LoadMore page={page} setPage={setPage} total={opnameRows.length} dark={darkMode} />
               </div>
             </div>
           )}
 
           {/* ===================== KARTU STOK ===================== */}
           {activeTab === 'Kartu Stok' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {dataRangeBar('Saldo awal sudah memperhitungkan transaksi sebelum rentang ini.')}
               <div className={`p-4 rounded-xl border shadow-sm flex flex-wrap items-center gap-3 ${card}`}>
                 <span className="text-xs font-semibold">Pilih Barang:</span>
@@ -2562,7 +2641,7 @@ export default function App() {
                 </select>
               </div>
               {kartu ? (
-                <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+                <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                   <div className="p-4 border-b flex flex-wrap gap-6 text-xs">
                     <div><p className="text-slate-400 uppercase font-semibold">Kode</p><p className="font-mono font-bold text-sm">{kartu.mat.Kode}</p></div>
                     <div><p className="text-slate-400 uppercase font-semibold">Nama Barang</p><p className="font-bold text-sm">{kartu.mat['Nama Barang']}</p></div>
@@ -2587,11 +2666,11 @@ export default function App() {
 
           {/* ===================== REKAP STOK ===================== */}
           {activeTab === 'Rekap Stok' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {dataRangeBar('TOTAL MASUK/KELUAR dihitung dari rentang ini; kolom STOK tetap stok sebenarnya.')}
               {SearchBox({ placeholder: "Cari kode, nama barang, material number, part unit, atau lokasi..." })}
               {cfBar('rekap')}
-              <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+              <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                 <div className="p-4 border-b flex justify-between items-center"><h3 className="font-bold text-sm">Rekap Persediaan</h3><button onClick={exportAll} className="bg-emerald-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5"><Download size={14} /> Excel</button></div>
                 <table className="w-full min-w-[860px] text-left text-sm">
                   <thead className={`border-b font-semibold ${thead}`}>
@@ -2613,14 +2692,14 @@ export default function App() {
                     })}
                   </tbody>
                 </table>
-                <Pager page={page} setPage={setPage} total={rekapRows.length} dark={darkMode} />
+                <LoadMore page={page} setPage={setPage} total={rekapRows.length} dark={darkMode} />
               </div>
             </div>
           )}
 
           {/* ===================== LAPORAN ===================== */}
           {activeTab === 'Laporan' && (
-            <div className="space-y-4">
+            <div className="space-y-2.5">
               {dataRangeBar('Laporan hanya memuat transaksi dalam rentang ini.')}
               {PeriodFilter()}
               <div className={`p-4 rounded-xl border shadow-sm space-y-3 ${card}`}>
@@ -2653,7 +2732,7 @@ export default function App() {
                       <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-700 font-semibold">{rptSummary.detail.length} transaksi, {rptSummary.barang.length} barang</span>
                       {rptSummary.perSatuan.map(([sat, qty]) => <span key={sat} className="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-bold">{sat}: {qty.toLocaleString('id-ID')}</span>)}
                     </div>
-                    <div className="overflow-x-auto max-h-72 overflow-y-auto border rounded-lg">
+                    <div className="overflow-x-auto max-h-72 overflow-y-auto tbl-sticky border rounded-lg">
                       <table className="w-full min-w-[640px] text-left text-xs">
                         <thead className={`border-b font-semibold ${thead}`}><tr><th className="p-2.5">KODE</th><th className="p-2.5">NAMA BARANG</th><th className="p-2.5">SATUAN</th><th className="p-2.5 text-right">STOK</th><th className="p-2.5 text-right">TRANSAKSI</th><th className="p-2.5 text-right">TOTAL QTY</th></tr></thead>
                         <tbody className={`divide-y ${divide}`}>
@@ -2685,7 +2764,7 @@ export default function App() {
 
           {/* ===================== PENGGUNA ===================== */}
           {activeTab === 'Pengguna' && isAdmin && (
-            <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+            <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
               <div className="p-4 border-b flex justify-between items-center"><h3 className="font-bold text-sm">Manajemen Pengguna</h3><button onClick={() => setShowModalUser(true)} className="bg-blue-600 text-white px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1"><Plus size={14} /> Tambah Pengguna</button></div>
               <table className="w-full min-w-[860px] text-left text-sm">
                 <thead className={`border-b font-semibold ${thead}`}><tr><th className="p-3.5">NAMA</th><th className="p-3.5">USERNAME</th><th className="p-3.5">ROLE</th><th className="p-3.5">STATUS</th><th className="p-3.5 text-center">AKSI</th></tr></thead>
@@ -2993,7 +3072,7 @@ export default function App() {
               <Field label="Unit (opsional)"><input type="text" className={inputClass} value={terimaForm.unit} onChange={(e) => setTerimaForm({ ...terimaForm, unit: e.target.value })} placeholder={terimaPo.kodeAlat || ''} /></Field>
               <label className="flex items-center gap-2 pb-2 font-semibold cursor-pointer"><input type="checkbox" checked={terimaForm.tutup} onChange={(e) => setTerimaForm({ ...terimaForm, tutup: e.target.checked })} /> Tutup PO (sisa tidak dikirim)</label>
             </div>
-            <div className="overflow-x-auto border rounded-lg border-slate-300/50">
+            <div className="overflow-x-auto max-h-[50vh] border rounded-lg border-slate-300/50 tbl-sticky">
               <table className="w-full min-w-[820px] text-left">
                 <thead className={`border-b font-semibold ${thead}`}><tr><th className="p-2">NO</th><th className="p-2">URAIAN / PART NUMBER</th><th className="p-2">KODE (Master Barang)</th><th className="p-2">DIPESAN</th><th className="p-2">SUDAH DITERIMA</th><th className="p-2">SISA</th><th className="p-2">DITERIMA SEKARANG</th><th className="p-2">KETERANGAN</th></tr></thead>
                 <tbody className={`divide-y ${divide}`}>

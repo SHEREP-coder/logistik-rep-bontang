@@ -3,6 +3,7 @@ import * as XLSX from 'xlsx';
 import { Search, Plus, Pencil, Download, Printer, History, X, Check, Trash2, RefreshCw, Upload } from 'lucide-react';
 import { supabase, pgMessage } from './supabase';
 import { parseRekap } from './apdImport';
+import { LoadMore, potong } from './LoadMore';
 import { useTabel, Th, BtnReset, TabelRekapUkuran, rankUkuran } from './ApdTabel';
 import {
   JABATAN_SEPATU_6_BULAN, QTY_SEPATU, QTY_SERAGAM, INTERVAL_SERAGAM,
@@ -13,7 +14,6 @@ import {
 const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 const BLN3 = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const UKURAN_SERAGAM = ['S', 'M', 'L', 'XL', 'XXL', '3XL'];
-const BARIS = 20;
 // Tanda tangan pada cetakan orderan (sesuai lembar PO APD di Excel). Ubah di sini bila berganti pejabat.
 const TTD = [
   { judul: 'Diketahui oleh,', nama: 'Catur. A', jabatan: 'Site Manager' },
@@ -101,6 +101,8 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
   const [cari, setCari] = useState('');
   const [filterAktif, setFilterAktif] = useState('aktif');
   const [page, setPage] = useState(1);
+  // kembali ke potongan pertama dan gulir tabel ke atas (dipakai saat pencarian, filter, urutan, atau menu berganti)
+  const resetPage = () => { setPage(1); document.querySelectorAll('.tbl-wrap').forEach((w) => { w.scrollTop = 0; }); };
 
   // orderan bulanan
   const now = new Date();
@@ -193,7 +195,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
     return rows.slice().sort((a, b) => a.k.nama.localeCompare(b.k.nama));
   }, [data, cari, filterAktif]);
   const daftar = useMemo(() => tabDaftar.terapkan(daftarDasar), [daftarDasar, tabDaftar.sort, tabDaftar.filter]); // eslint-disable-line
-  useEffect(() => { setPage(1); }, [tabDaftar.sort, tabDaftar.filter]);
+  useEffect(() => { resetPage(); }, [tabDaftar.sort, tabDaftar.filter]);
 
   const ringkas = useMemo(() => {
     const aktif = data.filter(({ k }) => k.aktif);
@@ -205,9 +207,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
     };
   }, [data, ymNow]);
 
-  const totalPage = Math.max(1, Math.ceil(daftar.length / BARIS));
-  const pageNow = Math.min(page, totalPage);
-  const daftarHal = daftar.slice((pageNow - 1) * BARIS, pageNow * BARIS);
+  const daftarHal = potong(daftar, page); // satu halaman panjang, dimuat bertahap
 
   /* ---------- orderan bulanan ---------- */
   const orderan = useMemo(() => {
@@ -698,7 +698,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
     const kol = kolomOrderan(jenis);
     const th = (c) => <Th key={c.key} c={c} tabel={tabel} rows={sumber} dark={darkMode} />;
     return (
-      <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+      <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
         <div className="p-3 border-b flex flex-wrap items-center justify-between gap-2">
           <h3 className="font-bold text-sm">{jenis === 'sepatu' ? '👟' : '👕'} Orderan {nama} <span className="text-slate-400 font-normal">({rows.length}{tabel.aktif ? ` dari ${sumber.length}` : ''} orang)</span></h3>
           <BtnReset tabel={tabel} />
@@ -772,9 +772,9 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
         }
       `}</style>
 
-      <div className="space-y-4 no-print">
+      <div className="space-y-2.5 no-print">
         {/* bilah atas */}
-        <div className={`p-3 rounded-xl border shadow-sm flex flex-wrap gap-2 items-center justify-between ${card}`}>
+        <div className={`px-3 py-2 rounded-xl border shadow-sm flex flex-wrap gap-2 items-center justify-between ${card}`}>
           <div className="flex gap-2">
             <button className={btnTab(tab === 'daftar')} onClick={() => setTab('daftar')}>Daftar Karyawan</button>
             <button className={btnTab(tab === 'orderan')} onClick={() => setTab('orderan')}>Orderan Bulanan</button>
@@ -799,25 +799,25 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
         {tab === 'daftar' && (
           <>
             <div className="grid grid-cols-3 gap-3">
-              <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">KARYAWAN AKTIF</p><p className="text-2xl font-bold">{ringkas.aktif}</p></div>
-              <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">JADWAL BULAN INI</p><p className="text-2xl font-bold text-amber-500">{ringkas.bulanIni}</p></div>
-              <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">TERLAMBAT (BELUM DICATAT)</p><p className="text-2xl font-bold text-rose-500">{ringkas.terlambat}</p></div>
+              <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">KARYAWAN AKTIF</p><p className="text-xl font-bold">{ringkas.aktif}</p></div>
+              <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">JADWAL BULAN INI</p><p className="text-xl font-bold text-amber-500">{ringkas.bulanIni}</p></div>
+              <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">TERLAMBAT (BELUM DICATAT)</p><p className="text-xl font-bold text-rose-500">{ringkas.terlambat}</p></div>
             </div>
 
-            <div className={`p-4 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
+            <div className={`px-3 py-2 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
               <div className="relative flex-1 min-w-[200px]">
                 <Search className="absolute left-3 top-2.5 text-slate-400" size={16} />
-                <input type="text" placeholder="Cari nama, NRP Amodi, atau jabatan..." value={cari} onChange={(e) => { setCari(e.target.value); setPage(1); }}
+                <input type="text" placeholder="Cari nama, NRP Amodi, atau jabatan..." value={cari} onChange={(e) => { setCari(e.target.value); resetPage(); }}
                   className="w-full pl-9 pr-4 py-2 text-sm border border-slate-300 rounded-lg bg-white text-slate-900 focus:outline-none focus:border-blue-500 font-medium" />
               </div>
-              <select value={filterAktif} onChange={(e) => { setFilterAktif(e.target.value); setPage(1); }} className={selectClass}>
+              <select value={filterAktif} onChange={(e) => { setFilterAktif(e.target.value); resetPage(); }} className={selectClass}>
                 <option value="aktif">Aktif</option><option value="nonaktif">Resign</option><option value="semua">Semua</option>
               </select>
               <BtnReset tabel={tabDaftar} />
               <button onClick={() => setForm(emptyForm())} className="bg-blue-600 hover:bg-blue-700 text-white px-3 py-2 rounded-lg text-xs font-semibold flex items-center gap-1"><Plus size={14} /> Tambah Karyawan</button>
             </div>
 
-            <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+            <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
               <table className="w-full min-w-[1250px] text-left text-sm">
                 <thead className={`border-b font-semibold leading-tight ${thead}`}>
                   <tr>
@@ -858,13 +858,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
                   })}
                 </tbody>
               </table>
-              <div className={`p-4 border-t flex justify-between items-center text-xs ${darkMode ? 'border-slate-700 text-slate-300' : 'border-slate-200 text-slate-700'}`}>
-                <span className="font-semibold">Halaman <span className="text-yellow-500 font-bold">{pageNow}</span> dari {totalPage} (Total: {daftar.length} Data)</span>
-                <div className="flex gap-2">
-                  <button onClick={() => setPage(Math.max(pageNow - 1, 1))} disabled={pageNow === 1} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-40 shadow">◀ Sebelumnya</button>
-                  <button onClick={() => setPage(Math.min(pageNow + 1, totalPage))} disabled={pageNow >= totalPage} className="px-3 py-1.5 rounded-lg bg-emerald-600 text-white font-bold disabled:opacity-40 shadow">Berikutnya ▶</button>
-                </div>
-              </div>
+              <LoadMore page={page} setPage={setPage} total={daftar.length} dark={darkMode} />
             </div>
             <p className="text-[11px] text-slate-400">
               Aturan: sepatu tiap 6 bulan untuk {JABATAN_SEPATU_6_BULAN.join(', ')}; jabatan lain tiap 12 bulan. Seragam tiap {INTERVAL_SERAGAM} bulan, {QTY_SERAGAM} potong per orang.
@@ -876,7 +870,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
         {/* ===================== TANDA TERIMA ===================== */}
         {tab === 'terima' && (
           <>
-            <div className={`p-4 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
+            <div className={`px-3 py-2 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
               <select value={bln} onChange={(e) => setBln(Number(e.target.value))} className={selectClass}>
                 {NAMA_BULAN.map((n, i) => <option key={i} value={i + 1}>{n}</option>)}
               </select>
@@ -899,7 +893,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
               Tanggal pembagian di atas menjadi dasar jadwal berikutnya (sepatu 6 atau 12 bulan sesuai jabatan, seragam {INTERVAL_SERAGAM} bulan).
             </p>
 
-            <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+            <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
               <table className="w-full min-w-[820px] text-left text-sm">
                 <thead className={`border-b font-semibold leading-tight ${thead}`}>
                   <tr>
@@ -959,11 +953,11 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
             {imp && impRingkas && (
               <>
                 <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
-                  <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">KARYAWAN DI FILE</p><p className="text-2xl font-bold">{imp.karyawan.length}</p></div>
-                  <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">KARYAWAN BARU</p><p className="text-2xl font-bold text-emerald-600">{impRingkas.baru.length}</p></div>
-                  <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SUDAH ADA</p><p className="text-2xl font-bold">{impRingkas.sudah.length}</p></div>
-                  <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">CATATAN BARU</p><p className="text-2xl font-bold text-emerald-600">{impRingkas.riwayatBaru.length}</p></div>
-                  <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">CATATAN DILEWATI</p><p className="text-2xl font-bold text-slate-400">{impRingkas.riwayatAda}</p></div>
+                  <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">KARYAWAN DI FILE</p><p className="text-xl font-bold">{imp.karyawan.length}</p></div>
+                  <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">KARYAWAN BARU</p><p className="text-xl font-bold text-emerald-600">{impRingkas.baru.length}</p></div>
+                  <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SUDAH ADA</p><p className="text-xl font-bold">{impRingkas.sudah.length}</p></div>
+                  <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">CATATAN BARU</p><p className="text-xl font-bold text-emerald-600">{impRingkas.riwayatBaru.length}</p></div>
+                  <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">CATATAN DILEWATI</p><p className="text-xl font-bold text-slate-400">{impRingkas.riwayatAda}</p></div>
                 </div>
 
                 {impRingkas.ubah.length > 0 && (
@@ -1008,7 +1002,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
         {/* ===================== REKAP ===================== */}
         {tab === 'rekap' && (
           <>
-            <div className={`p-4 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
+            <div className={`px-3 py-2 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
               <label className="text-xs font-semibold">Tahun pembagian:</label>
               <select value={thnRekap} onChange={(e) => setThnRekap(Number(e.target.value))} className={selectClass}>
                 {Array.from({ length: 5 }, (_, i) => now.getFullYear() - 3 + i).map((y) => <option key={y} value={y}>{y}</option>)}
@@ -1018,13 +1012,13 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
             </div>
 
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SEPATU DITERIMA {thnRekap}</p><p className="text-2xl font-bold">{sumBulan((b) => b.sepatuRutin + b.sepatuRusak)} <span className="text-xs font-normal text-slate-400">psg</span></p></div>
-              <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SEPATU GANTI RUSAK</p><p className="text-2xl font-bold text-amber-500">{sumBulan((b) => b.sepatuRusak)} <span className="text-xs font-normal text-slate-400">psg</span></p></div>
-              <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SERAGAM DITERIMA {thnRekap}</p><p className="text-2xl font-bold">{sumBulan((b) => b.seragam)} <span className="text-xs font-normal text-slate-400">orang ({sumBulan((b) => b.seragam) * QTY_SERAGAM} pcs)</span></p></div>
-              <div className={`p-4 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">TERLAMBAT SAAT INI</p><p className="text-2xl font-bold text-rose-500">{ringkas.terlambat} <span className="text-xs font-normal text-slate-400">orang</span></p></div>
+              <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SEPATU DITERIMA {thnRekap}</p><p className="text-xl font-bold">{sumBulan((b) => b.sepatuRutin + b.sepatuRusak)} <span className="text-xs font-normal text-slate-400">psg</span></p></div>
+              <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SEPATU GANTI RUSAK</p><p className="text-xl font-bold text-amber-500">{sumBulan((b) => b.sepatuRusak)} <span className="text-xs font-normal text-slate-400">psg</span></p></div>
+              <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">SERAGAM DITERIMA {thnRekap}</p><p className="text-xl font-bold">{sumBulan((b) => b.seragam)} <span className="text-xs font-normal text-slate-400">orang ({sumBulan((b) => b.seragam) * QTY_SERAGAM} pcs)</span></p></div>
+              <div className={`px-3 py-2 rounded-xl border shadow-sm ${card}`}><p className="text-xs text-slate-400 font-semibold">TERLAMBAT SAAT INI</p><p className="text-xl font-bold text-rose-500">{ringkas.terlambat} <span className="text-xs font-normal text-slate-400">orang</span></p></div>
             </div>
 
-            <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+            <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
               <div className="p-3 border-b font-bold text-sm flex flex-wrap items-center justify-between gap-2">
                 <span>Pembagian per bulan, tahun {thnRekap} <span className="text-slate-400 font-normal">(dari catatan tanggal terima)</span></span>
                 <BtnReset tabel={tabBulan} />
@@ -1051,7 +1045,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
             </div>
 
             <div className="grid lg:grid-cols-2 gap-4 items-start">
-              <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+              <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
                 <div className="p-3 border-b font-bold text-sm flex flex-wrap items-center justify-between gap-2"><span>Proyeksi kebutuhan 12 bulan ke depan</span><BtnReset tabel={tabProy} /></div>
                 <table className="w-full min-w-[420px] text-sm">
                   <thead className={`border-b font-semibold leading-tight ${thead}`}><tr>{kolomProy.map((c) => <Th key={c.key} c={c} tabel={tabProy} rows={proyBaris} dark={darkMode} />)}</tr></thead>
@@ -1072,7 +1066,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
               </div>
             </div>
 
-            <div className={`rounded-xl shadow-sm border overflow-x-auto ${card}`}>
+            <div className={`rounded-xl shadow-sm border overflow-x-auto tbl-wrap ${card}`}>
               <div className="p-3 border-b font-bold text-sm flex flex-wrap items-center justify-between gap-2"><span>Rekap per jabatan (karyawan aktif), pembagian tahun {thnRekap}</span><BtnReset tabel={tabJab} /></div>
               <table className="w-full min-w-[820px] text-sm">
                 <thead className={`border-b font-semibold leading-tight ${thead}`}><tr>{kolomJab.map((c) => <Th key={c.key} c={c} tabel={tabJab} rows={rekap.jabatan} dark={darkMode} />)}</tr></thead>
@@ -1098,7 +1092,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
         {/* ===================== ORDERAN BULANAN ===================== */}
         {tab === 'orderan' && (
           <>
-            <div className={`p-4 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
+            <div className={`px-3 py-2 rounded-xl shadow-sm border flex flex-wrap gap-3 items-center ${card}`}>
               <select value={bln} onChange={(e) => setBln(Number(e.target.value))} className={selectClass}>
                 {NAMA_BULAN.map((n, i) => <option key={i} value={i + 1}>{n}</option>)}
               </select>
@@ -1291,7 +1285,7 @@ export default function ApdKaryawan({ canEdit, darkMode, notify, profile }) {
             Sepatu dan seragam dicatat dengan tanggal terimanya sendiri. Hilangkan centang pada barang yang belum datang: barang itu tetap menunggu dan bisa dicatat nanti.
             Jadwal berikutnya dihitung dari tanggal terima aktual.
           </p>
-          <div className={`rounded-lg border overflow-x-auto mb-4 ${card}`}>
+          <div className={`rounded-lg border overflow-x-auto max-h-[50vh] tbl-sticky mb-4 ${card}`}>
             <table className="w-full min-w-[640px] text-sm">
               <thead className={`border-b font-semibold leading-tight ${thead}`}><tr><th className="p-2 text-left">NAMA</th><th className="p-2">SEPATU</th><th className="p-2">SERAGAM</th></tr></thead>
               <tbody className={`divide-y ${divide}`}>
